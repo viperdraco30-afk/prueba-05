@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>DRACO — STL Hologram Viewer</title>
+<script src="https://aframe.io/releases/1.4.0/aframe.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+:root {
+  --c: #00e5ff;
+  --c2: #0066ff;
+  --c3: #7b2fff;
+  --bg: #020810;
+  --panel-bg: rgba(2,10,22,0.92);
+  --border: rgba(0,229,255,0.25);
+  --glow: 0 0 18px rgba(0,229,255,0.35);
+  --glow-strong: 0 0 30px rgba(0,229,255,0.6);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{overflow:hidden;background:var(--bg);font-family:'Share Tech Mono',monospace;}
+
+/* ══ SCANLINES overlay ══ */
+body::after{
+  content:'';position:fixed;inset:0;pointer-events:none;z-index:9000;
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.07) 2px,rgba(0,0,0,0.07) 4px);
+}
+
+/* ══ CORNER decorations ══ */
+.corner{position:fixed;width:40px;height:40px;z-index:500;pointer-events:none;}
+.corner::before,.corner::after{content:'';position:absolute;background:var(--c);opacity:0.6;}
+.corner::before{width:2px;height:100%;}
+.corner::after{width:100%;height:2px;}
+.corner.tl{top:12px;left:12px;}
+.corner.tr{top:12px;right:12px;transform:scaleX(-1);}
+.corner.bl{bottom:12px;left:12px;transform:scaleY(-1);}
+.corner.br{bottom:12px;right:12px;transform:scale(-1);}
+
+/* ══ LOADING SCREEN ══ */
+#loading{
+  display:none;position:fixed;inset:0;z-index:8000;
+  background:rgba(2,8,18,0.88);backdrop-filter:blur(10px);
+  align-items:center;justify-content:center;flex-direction:column;gap:20px;
+}
+#loading.show{display:flex;}
+.load-ring{
+  width:70px;height:70px;border-radius:50%;
+  border:2px solid transparent;
+  border-top:2px solid var(--c);
+  border-right:2px solid var(--c2);
+  animation:spin 1s linear infinite;
+  box-shadow:0 0 20px rgba(0,229,255,0.4);
+  position:relative;
+}
+.load-ring::after{
+  content:'';position:absolute;inset:8px;border-radius:50%;
+  border:1px solid transparent;border-bottom:1px solid var(--c3);
+  animation:spin 0.6s linear infinite reverse;
+}
+.load-text{font-family:'Orbitron',sans-serif;font-size:11px;letter-spacing:5px;color:var(--c);
+  text-shadow:var(--glow);animation:blink 1.2s infinite;}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0.3}}
+
+/* ══ MAIN PANEL ══ */
+#ui-panel{
+  position:fixed;top:20px;left:20px;z-index:1000;
+  width:260px;
+  background:var(--panel-bg);
+  border:1px solid var(--border);
+  border-radius:8px;
+  box-shadow:var(--glow),inset 0 0 40px rgba(0,229,255,0.02);
+  backdrop-filter:blur(14px);
+  overflow:hidden;
+  transition:all 0.4s;
+}
+
+/* Header */
+#ph{
+  padding:14px 18px;
+  background:linear-gradient(90deg,rgba(0,229,255,0.12),rgba(0,102,255,0.06) 60%,transparent);
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:10px;
+}
+.logo-txt{
+  font-family:'Orbitron',sans-serif;font-weight:900;font-size:16px;
+  letter-spacing:5px;color:var(--c);text-shadow:var(--glow-strong);
+  flex:1;
+}
+.logo-sub{font-size:7px;letter-spacing:3px;color:rgba(0,229,255,0.4);display:block;margin-top:1px;}
+.hd-dot{
+  width:8px;height:8px;border-radius:50%;background:var(--c);
+  box-shadow:0 0 10px var(--c);animation:pulse 2s infinite;
+}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:0.3;transform:scale(0.8)}}
+
+/* Panel body */
+#pb{padding:16px 18px;display:flex;flex-direction:column;gap:16px;}
+
+/* Section */
+.sec{}
+.sec-lbl{
+  font-size:8px;letter-spacing:3px;color:rgba(0,229,255,0.4);
+  text-transform:uppercase;margin-bottom:8px;
+  display:flex;align-items:center;gap:6px;
+}
+.sec-lbl::after{content:'';flex:1;height:1px;background:linear-gradient(90deg,rgba(0,229,255,0.2),transparent);}
+
+/* Dropzone */
+#dz{
+  border:1px dashed rgba(0,229,255,0.3);border-radius:6px;
+  padding:18px 10px;text-align:center;cursor:pointer;
+  transition:.3s;font-size:11px;color:rgba(0,229,255,0.6);
+  position:relative;background:rgba(0,229,255,0.02);
+}
+#dz:hover,#dz.ov{border-color:var(--c);background:rgba(0,229,255,0.06);color:var(--c);box-shadow:inset 0 0 20px rgba(0,229,255,0.05);}
+#dz input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;}
+.dz-ico{font-size:24px;display:block;margin-bottom:6px;filter:drop-shadow(0 0 6px var(--c));}
+#fname{font-size:8px;color:rgba(0,229,255,0.35);margin-top:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+
+/* Mode buttons */
+.mbg{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;}
+.mb{
+  background:transparent;border:1px solid rgba(0,229,255,0.25);
+  color:rgba(0,229,255,0.55);cursor:pointer;padding:8px 4px;
+  font-family:'Share Tech Mono',monospace;font-size:9px;letter-spacing:1.5px;
+  border-radius:4px;transition:.2s;text-align:center;
+}
+.mb:hover,.mb.on{
+  background:linear-gradient(135deg,rgba(0,229,255,0.15),rgba(0,102,255,0.1));
+  border-color:var(--c);color:var(--c);
+  box-shadow:0 0 12px rgba(0,229,255,0.25),inset 0 0 8px rgba(0,229,255,0.05);
+}
+.mb .mi{font-size:14px;display:block;margin-bottom:3px;}
+
+/* Color row */
+.crow{display:flex;align-items:center;gap:10px;}
+.cwrap{
+  width:36px;height:36px;border:1px solid rgba(0,229,255,0.4);
+  border-radius:5px;overflow:hidden;position:relative;
+  box-shadow:0 0 10px rgba(0,229,255,0.15);
+}
+.cwrap input{position:absolute;inset:-5px;width:calc(100% + 10px);height:calc(100% + 10px);cursor:pointer;border:none;}
+.clabel{font-size:10px;color:rgba(0,229,255,0.5);flex:1;}
+
+/* Scale */
+.srow{display:flex;align-items:center;gap:6px;}
+.sb{
+  width:36px;height:36px;background:transparent;
+  border:1px solid rgba(0,229,255,0.3);color:var(--c);
+  font-size:20px;cursor:pointer;border-radius:5px;
+  transition:.2s;display:flex;align-items:center;justify-content:center;
+  font-family:'Orbitron',sans-serif;
+}
+.sb:hover{background:rgba(0,229,255,0.12);border-color:var(--c);box-shadow:0 0 10px rgba(0,229,255,0.3);}
+.slbl{font-size:12px;color:rgba(0,229,255,0.7);flex:1;text-align:center;letter-spacing:1px;}
+
+/* Transform controls */
+.xbg{display:grid;grid-template-columns:1fr 1fr;gap:5px;}
+.xb{
+  background:transparent;border:1px solid rgba(0,229,255,0.2);
+  color:rgba(0,229,255,0.6);cursor:pointer;padding:8px 6px;
+  font-family:'Share Tech Mono',monospace;font-size:9px;letter-spacing:1px;
+  border-radius:4px;transition:.2s;text-align:center;
+}
+.xb:hover,.xb.on{
+  background:rgba(123,47,255,0.15);border-color:var(--c3);color:#c0a0ff;
+  box-shadow:0 0 10px rgba(123,47,255,0.2);
+}
+.xb .xi{font-size:13px;display:block;margin-bottom:2px;}
+
+/* Wide buttons */
+.wb{
+  width:100%;background:transparent;border:1px solid rgba(0,229,255,0.25);
+  color:rgba(0,229,255,0.6);cursor:pointer;padding:9px;
+  font-family:'Share Tech Mono',monospace;font-size:9px;letter-spacing:2px;
+  border-radius:4px;transition:.2s;
+}
+.wb:hover,.wb.on{background:rgba(0,229,255,0.1);border-color:var(--c);color:var(--c);box-shadow:0 0 10px rgba(0,229,255,0.2);}
+
+/* Divider */
+.dv{height:1px;background:linear-gradient(90deg,transparent,rgba(0,229,255,0.2),transparent);margin:0 -18px;}
+
+/* Status */
+#sta{
+  font-size:8px;letter-spacing:2px;color:rgba(0,229,255,0.3);
+  text-align:center;padding:10px 18px;border-top:1px solid rgba(0,229,255,0.08);
+  display:flex;align-items:center;justify-content:center;gap:8px;
+}
+.sta-dot{width:5px;height:5px;border-radius:50%;background:rgba(0,229,255,0.3);animation:pulse 2s infinite;}
+
+/* ══ INFO panel (right side) ══ */
+#info-panel{
+  position:fixed;top:20px;right:20px;z-index:1000;
+  width:200px;
+  background:var(--panel-bg);
+  border:1px solid var(--border);
+  border-radius:8px;
+  backdrop-filter:blur(14px);
+  box-shadow:var(--glow);
+  padding:14px 16px;
+  color:rgba(0,229,255,0.5);
+  font-size:9px;letter-spacing:1.5px;
+  line-height:1.8;
+}
+#info-panel .it{color:rgba(0,229,255,0.25);font-size:7px;letter-spacing:3px;margin-bottom:8px;display:block;}
+.hint-row{display:flex;gap:8px;align-items:center;margin-bottom:4px;}
+.hint-key{
+  background:rgba(0,229,255,0.08);border:1px solid rgba(0,229,255,0.2);
+  border-radius:3px;padding:1px 5px;font-size:8px;color:rgba(0,229,255,0.6);
+  min-width:20px;text-align:center;white-space:nowrap;
+}
+.hint-desc{color:rgba(0,229,255,0.4);font-size:8px;}
+
+/* ══ TRANSFORM GIZMO (bottom center) ══ */
+#gizmo{
+  position:fixed;bottom:120px;left:50%;transform:translateX(-50%);
+  z-index:1000;
+  display:flex;flex-direction:column;align-items:center;gap:4px;
+  opacity:0;transition:opacity 0.3s;pointer-events:none;
+}
+#gizmo.show{opacity:1;pointer-events:all;}
+.gz-row{display:flex;gap:4px;align-items:center;}
+.gz-btn{
+  width:40px;height:40px;background:rgba(2,10,22,0.9);
+  border:1px solid rgba(0,229,255,0.3);border-radius:6px;
+  color:var(--c);font-size:16px;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+  transition:.15s;backdrop-filter:blur(8px);
+  user-select:none;-webkit-user-select:none;
+}
+.gz-btn:hover{background:rgba(0,229,255,0.15);border-color:var(--c);box-shadow:0 0 12px rgba(0,229,255,0.3);}
+.gz-btn:active{background:rgba(0,229,255,0.25);transform:scale(0.92);}
+.gz-lbl{font-size:8px;letter-spacing:2px;color:rgba(0,229,255,0.4);text-align:center;margin-bottom:2px;}
+.gz-center{width:14px;height:14px;background:rgba(0,229,255,0.15);border-radius:50%;border:1px solid rgba(0,229,255,0.3);}
+
+.vr-btn{
+  border-color:rgba(123,47,255,0.4) !important;
+  color:rgba(180,140,255,0.7) !important;
+  margin-top:-8px;
+}
+.vr-btn:hover{
+  background:rgba(123,47,255,0.15) !important;
+  border-color:#c090ff !important;
+  color:#d0b0ff !important;
+  box-shadow:0 0 12px rgba(123,47,255,0.35) !important;
+}
+.light{--c:#0077cc;--c2:#0044aa;--c3:#6633cc;--bg:#e8f0f8;--panel-bg:rgba(235,245,255,0.95);--border:rgba(0,119,204,0.25);}
+.light body{background:#e8f0f8;}
+
+/* ══ Style native A-Frame VR button ══ */
+.a-enter-vr{
+  bottom:20px !important;
+  right:20px !important;
+}
+.a-enter-vr-button{
+  background:rgba(2,10,22,0.9) !important;
+  border:1px solid rgba(0,229,255,0.4) !important;
+  border-radius:6px !important;
+  box-shadow:0 0 14px rgba(0,229,255,0.25) !important;
+  width:50px !important; height:50px !important;
+  backdrop-filter:blur(10px);
+}
+.a-enter-vr-button:hover{
+  background:rgba(0,229,255,0.15) !important;
+  border-color:var(--c) !important;
+  box-shadow:0 0 20px rgba(0,229,255,0.5) !important;
+}
+</style>
+</head>
+<body>
+
+<!-- Corner decorations -->
+<div class="corner tl"></div>
+<div class="corner tr"></div>
+<div class="corner bl"></div>
+<div class="corner br"></div>
+
+<!-- Loading -->
+<div id="loading">
+  <div class="load-ring"></div>
+  <div class="load-text">PROCESANDO GEOMETRÍA</div>
+</div>
+
+<!-- Left panel -->
+<div id="ui-panel">
+  <div id="ph">
+    <div class="hd-dot"></div>
+    <div style="flex:1">
+      <div class="logo-txt">DRACO</div>
+      <span class="logo-sub">STL HOLOGRAM SYSTEM v2</span>
+    </div>
+  </div>
+  <div id="pb">
+
+    <div class="sec">
+      <div class="sec-lbl">Modelo STL</div>
+      <div id="dz">
+        <input type="file" id="fileInput" accept=".stl">
+        <span class="dz-ico">⬡</span>
+        Arrastrar o seleccionar .STL
+        <div id="fname">sin archivo cargado</div>
+      </div>
+    </div>
+
+    <div class="dv"></div>
+
+    <div class="sec">
+      <div class="sec-lbl">Visualización</div>
+      <div class="mbg">
+        <button class="mb on" id="btn-hologram" onclick="setMode('hologram')">
+          <span class="mi">◈</span>HOLO
+        </button>
+        <button class="mb" id="btn-solid" onclick="setMode('solid')">
+          <span class="mi">◉</span>SÓLIDO
+        </button>
+        <button class="mb" id="btn-mesh" onclick="setMode('mesh')">
+          <span class="mi">⬡</span>MALLA
+        </button>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-lbl">Color del modelo</div>
+      <div class="crow">
+        <div class="cwrap"><input type="color" id="colorPicker" value="#00e5ff"></div>
+        <div class="clabel">Tono emisivo</div>
+        <div class="cwrap"><input type="color" id="emissivePicker" value="#003355"></div>
+        <div class="clabel">Emisivo</div>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-lbl">Escala</div>
+      <div class="srow">
+        <button class="sb" onclick="changeScale(0.8)">−</button>
+        <span class="slbl" id="scaleLabel">1.0×</span>
+        <button class="sb" onclick="changeScale(1.25)">+</button>
+        <button class="sb" onclick="resetScale()" title="Reset" style="font-size:12px">↺</button>
+      </div>
+    </div>
+
+    <div class="dv"></div>
+
+    <div class="sec">
+      <div class="sec-lbl">Controles de transformación</div>
+      <div class="xbg">
+        <button class="xb on" id="xb-rotate" onclick="setTransform('rotate')">
+          <span class="xi">↻</span>ROTAR
+        </button>
+        <button class="xb" id="xb-move" onclick="setTransform('move')">
+          <span class="xi">✥</span>MOVER
+        </button>
+      </div>
+      <div style="margin-top:5px">
+        <button class="xb" id="xb-auto" onclick="toggleAutoRotate()" style="width:100%;padding:6px;">
+          <span class="xi">⟳</span>AUTO-ROTACIÓN: ON
+        </button>
+      </div>
+      <button class="wb" onclick="resetTransform()" style="margin-top:6px">⊡ RESETEAR POSICIÓN</button>
+    </div>
+
+    <div class="dv"></div>
+
+    <button class="wb" id="themeBtn" onclick="toggleTheme()">◐ MODO CLARO</button>
+    <button class="wb vr-btn" onclick="enterVR()">◉ ENTRAR EN MODO VR</button>
+  </div>
+  <div id="sta"><div class="sta-dot"></div><span id="staText">LISTO — SIN MODELO</span></div>
+</div>
+
+<!-- Right info panel -->
+<div id="info-panel">
+  <span class="it">CONTROLES DE CÁMARA</span>
+  <div class="hint-row"><span class="hint-key">DRAG</span><span class="hint-desc">Rotar cámara</span></div>
+  <div class="hint-row"><span class="hint-key">W A S D</span><span class="hint-desc">Mover cámara</span></div>
+  <div class="hint-row"><span class="hint-key">Scroll</span><span class="hint-desc">Zoom</span></div>
+  <br>
+  <span class="it">CONTROLES DE MODELO</span>
+  <div class="hint-row"><span class="hint-key">↑↓←→</span><span class="hint-desc">Rotar / Mover</span></div>
+  <div class="hint-row"><span class="hint-key">Gizmo</span><span class="hint-desc">Botones en pantalla</span></div>
+</div>
+
+<!-- Transform Gizmo (bottom center) -->
+<div id="gizmo">
+  <div class="gz-lbl" id="gizmoLabel">MODO: ROTAR</div>
+  <div class="gz-row">
+    <button class="gz-btn" onmousedown="startGz('up')" onmouseup="stopGz()" ontouchstart="startGz('up')" ontouchend="stopGz()">↑</button>
+  </div>
+  <div class="gz-row">
+    <button class="gz-btn" onmousedown="startGz('left')" onmouseup="stopGz()" ontouchstart="startGz('left')" ontouchend="stopGz()">←</button>
+    <div class="gz-center"></div>
+    <button class="gz-btn" onmousedown="startGz('right')" onmouseup="stopGz()" ontouchstart="startGz('right')" ontouchend="stopGz()">→</button>
+  </div>
+  <div class="gz-row">
+    <button class="gz-btn" onmousedown="startGz('down')" onmouseup="stopGz()" ontouchstart="startGz('down')" ontouchend="stopGz()">↓</button>
+  </div>
+</div>
+
+<!-- A-Frame Scene -->
+<a-scene id="mainScene" background="color: #020810"
+         renderer="antialias: true; colorManagement: true">
+  <a-assets></a-assets>
+
+  <!-- Piso holográfico -->
+  <a-plane rotation="-90 0 0" width="40" height="40"
+           material="color: #00e5ff; opacity: 0.05; transparent: true; side: double"
+           position="0 -0.5 0"></a-plane>
+
+  <!-- Grid lines (cuadrícula) -->
+  <a-entity id="gridLines" position="0 -0.49 0"></a-entity>
+
+  <!-- Luces -->
+  <a-light type="ambient" intensity="0.5" color="#182030"></a-light>
+  <a-light type="directional" position="2 5 3" intensity="1.1" color="#ffffff"></a-light>
+  <a-light type="point" position="-4 3 1" intensity="2" color="#00e5ff"></a-light>
+  <a-light type="point" position="4 1 -3" intensity="1" color="#0044ff"></a-light>
+  <a-light type="point" position="0 -1 2" intensity="0.5" color="#7b2fff"></a-light>
+
+  <!-- Contenedor del modelo -->
+  <a-entity id="modelContainer" position="0 1 -3"></a-entity>
+
+  <a-sky id="sky" color="#010508"></a-sky>
+
+  <a-entity camera look-controls wasd-controls position="0 1.6 0">
+    <a-cursor color="#00e5ff" opacity="0.6" fuse="false"></a-cursor>
+  </a-entity>
+</a-scene>
+
+<script>
+// ══ State ══
+const modelContainer = document.querySelector('#modelContainer');
+const scene = document.querySelector('#mainScene');
+const sky = document.querySelector('#sky');
+const staText = document.querySelector('#staText');
+let currentScale = 1;
+let autoRotating = true;
+let currentMode = 'hologram';
+let currentColor = '#00e5ff';
+let currentEmissive = '#003355';
+let loadedMesh = null;
+let transformMode = 'rotate'; // 'rotate' | 'move'
+
+// Model transform state
+let modelRot = { x: 0, y: 0 };
+let modelPos = { x: 0, y: 1, z: -3 };
+let autoAngle = 0;
+
+// Gizmo interval
+let gzInterval = null;
+
+// ══ Build grid ══
+scene.addEventListener('loaded', () => {
+  buildGrid();
+  startLoop();
+});
+
+function buildGrid() {
+  const g = document.querySelector('#gridLines');
+  const size = 20, step = 1;
+  for (let i = -size; i <= size; i += step) {
+    ['x','z'].forEach((axis, idx) => {
+      const line = document.createElement('a-entity');
+      if (axis === 'x') {
+        line.setAttribute('line', `start: ${i} 0 ${-size}; end: ${i} 0 ${size}; color: #00e5ff; opacity: 0.08`);
+      } else {
+        line.setAttribute('line', `start: ${-size} 0 ${i}; end: ${size} 0 ${i}; color: #00e5ff; opacity: 0.08`);
+      }
+      g.appendChild(line);
+    });
+  }
+}
+
+// ══ STL Loader Component ══
+AFRAME.registerComponent('stl-model', {
+  schema: { src: { type: 'string' } },
+  init() { this.load(); },
+  update(old) { if (old.src !== this.data.src) this.load(); },
+  load() {
+    const self = this;
+    const loader = new THREE.STLLoader();
+    loader.load(this.data.src, geo => {
+      geo.computeBoundingBox();
+      const box = geo.boundingBox;
+      const center = new THREE.Vector3();
+      box.getCenter(center);
+      geo.translate(-center.x, -center.y, -center.z);
+
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      const norm = 1.8 / Math.max(size.x, size.y, size.z);
+      geo.scale(norm, norm, norm);
+
+      const mat = new THREE.MeshPhongMaterial({
+        color: new THREE.Color(currentColor),
+        emissive: new THREE.Color(currentEmissive),
+        transparent: true, opacity: 0.6,
+        wireframe: false, shininess: 90,
+        side: THREE.DoubleSide,
+      });
+
+      const mesh = new THREE.Mesh(geo, mat);
+      loadedMesh = mesh;
+
+      while (self.el.object3D.children.length)
+        self.el.object3D.remove(self.el.object3D.children[0]);
+      self.el.object3D.add(mesh);
+
+      document.getElementById('loading').classList.remove('show');
+      setStatus('MODELO CARGADO ✓');
+      applyMode(currentMode);
+      document.getElementById('gizmo').classList.add('show');
+    }, undefined, () => {
+      document.getElementById('loading').classList.remove('show');
+      setStatus('ERROR AL CARGAR ✗');
+    });
+  }
+});
+
+function loadSTLLoader(cb) {
+  if (window.THREE && THREE.STLLoader) return cb();
+  const s = document.createElement('script');
+  s.src = 'https://cdn.jsdelivr.net/npm/three@0.146.0/examples/js/loaders/STLLoader.js';
+  s.onload = cb;
+  document.head.appendChild(s);
+}
+
+// ══ File loading ══
+const fileInput = document.querySelector('#fileInput');
+const dz = document.querySelector('#dz');
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('ov'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('ov'));
+dz.addEventListener('drop', e => {
+  e.preventDefault(); dz.classList.remove('ov');
+  const f = e.dataTransfer.files[0];
+  if (f && f.name.toLowerCase().endsWith('.stl')) loadFile(f);
+});
+fileInput.addEventListener('change', e => { if (e.target.files[0]) loadFile(e.target.files[0]); });
+
+function loadFile(file) {
+  document.getElementById('fname').textContent = file.name;
+  document.getElementById('loading').classList.add('show');
+  setStatus('PROCESANDO…');
+  autoAngle = 0; modelRot = {x:0,y:0}; modelPos = {x:0,y:1,z:-3};
+
+  const reader = new FileReader();
+  reader.onload = ev => {
+    loadSTLLoader(() => {
+      while (modelContainer.firstChild) modelContainer.removeChild(modelContainer.firstChild);
+      loadedMesh = null;
+      const ent = document.createElement('a-entity');
+      ent.id = 'activeModel';
+      modelContainer.appendChild(ent);
+      setTimeout(() => ent.setAttribute('stl-model', { src: ev.target.result }), 100);
+    });
+  };
+  reader.readAsDataURL(file);
+}
+
+// ══ Animation loop ══
+function startLoop() {
+  scene.renderer.setAnimationLoop(() => {
+    if (!loadedMesh) return;
+    if (autoRotating) {
+      autoAngle += 0.004;
+      modelContainer.object3D.rotation.y = autoAngle + modelRot.y;
+    } else {
+      modelContainer.object3D.rotation.y = modelRot.y;
+    }
+    modelContainer.object3D.rotation.x = modelRot.x;
+    modelContainer.object3D.position.set(modelPos.x, modelPos.y, modelPos.z);
+  });
+}
+
+// ══ Modes ══
+function setMode(mode) {
+  currentMode = mode;
+  document.querySelectorAll('.mb').forEach(b => b.classList.remove('on'));
+  document.getElementById('btn-' + mode).classList.add('on');
+  applyMode(mode);
+}
+
+function applyMode(mode) {
+  if (!loadedMesh) return;
+  const mat = loadedMesh.material;
+  const col = new THREE.Color(currentColor);
+  const emi = new THREE.Color(currentEmissive);
+  if (mode === 'hologram') {
+    mat.wireframe = false; mat.opacity = 0.52; mat.transparent = true;
+    mat.color.set(col); mat.emissive.set(col.clone().multiplyScalar(0.35)); mat.shininess = 100;
+  } else if (mode === 'mesh') {
+    mat.wireframe = true; mat.opacity = 0.95; mat.transparent = false;
+    mat.color.set(col); mat.emissive.set(col.clone().multiplyScalar(0.15));
+  } else {
+    mat.wireframe = false; mat.opacity = 1; mat.transparent = false;
+    mat.color.set(col); mat.emissive.set(emi); mat.shininess = 60;
+  }
+  mat.needsUpdate = true;
+}
+
+// ══ Color ══
+document.getElementById('colorPicker').addEventListener('input', e => {
+  currentColor = e.target.value; if (loadedMesh) applyMode(currentMode);
+});
+document.getElementById('emissivePicker').addEventListener('input', e => {
+  currentEmissive = e.target.value; if (loadedMesh) applyMode(currentMode);
+});
+
+// ══ Scale ══
+function changeScale(f) {
+  currentScale = Math.min(Math.max(currentScale * f, 0.05), 15);
+  document.getElementById('scaleLabel').textContent = currentScale.toFixed(1) + '×';
+  modelContainer.setAttribute('scale', `${currentScale} ${currentScale} ${currentScale}`);
+}
+function resetScale() {
+  currentScale = 1;
+  document.getElementById('scaleLabel').textContent = '1.0×';
+  modelContainer.setAttribute('scale', '1 1 1');
+}
+
+// ══ Transform mode ══
+function setTransform(mode) {
+  transformMode = mode;
+  document.getElementById('xb-rotate').classList.toggle('on', mode === 'rotate');
+  document.getElementById('xb-move').classList.toggle('on', mode === 'move');
+  document.getElementById('gizmoLabel').textContent = mode === 'rotate' ? 'MODO: ROTAR' : 'MODO: MOVER';
+}
+
+function toggleAutoRotate() {
+  autoRotating = !autoRotating;
+  const btn = document.getElementById('xb-auto');
+  btn.innerHTML = `<span class="xi">${autoRotating ? '⟳' : '⏹'}</span>AUTO-ROTACIÓN: ${autoRotating ? 'ON' : 'OFF'}`;
+  btn.classList.toggle('on', autoRotating);
+}
+
+function resetTransform() {
+  modelRot = {x:0, y:0};
+  modelPos = {x:0, y:1, z:-3};
+  autoAngle = 0;
+}
+
+// ══ Gizmo buttons ══
+const STEP_R = 0.06, STEP_M = 0.06;
+function applyGz(dir) {
+  if (transformMode === 'rotate') {
+    if (dir === 'up')    modelRot.x -= STEP_R;
+    if (dir === 'down')  modelRot.x += STEP_R;
+    if (dir === 'left')  modelRot.y -= STEP_R;
+    if (dir === 'right') modelRot.y += STEP_R;
+    if (autoRotating) autoAngle = modelRot.y;
+  } else {
+    if (dir === 'up')    modelPos.y += STEP_M;
+    if (dir === 'down')  modelPos.y -= STEP_M;
+    if (dir === 'left')  modelPos.x -= STEP_M;
+    if (dir === 'right') modelPos.x += STEP_M;
+  }
+}
+function startGz(dir) {
+  applyGz(dir);
+  gzInterval = setInterval(() => applyGz(dir), 80);
+}
+function stopGz() { clearInterval(gzInterval); gzInterval = null; }
+
+// ══ Keyboard controls ══
+const keys = {};
+window.addEventListener('keydown', e => {
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) e.preventDefault();
+  keys[e.key] = true;
+});
+window.addEventListener('keyup', e => { keys[e.key] = false; });
+
+setInterval(() => {
+  if (!loadedMesh) return;
+  if (keys['ArrowUp'])    applyGz('up');
+  if (keys['ArrowDown'])  applyGz('down');
+  if (keys['ArrowLeft'])  applyGz('left');
+  if (keys['ArrowRight']) applyGz('right');
+}, 30);
+
+// ══ VR ══
+function enterVR() {
+  const btn = document.querySelector('.a-enter-vr-button');
+  if (btn) btn.click();
+  else scene.enterVR();
+}
+
+// ══ Status ══
+function setStatus(txt) { staText.textContent = txt; }
+
+// ══ Theme ══
+function toggleTheme() {
+  const isLight = document.body.classList.contains('light');
+  if (!isLight) {
+    document.body.classList.add('light');
+    scene.setAttribute('background', 'color: #d8e8f4');
+    sky.setAttribute('color', '#c4d8ec');
+    document.getElementById('themeBtn').textContent = '◑ MODO OSCURO';
+  } else {
+    document.body.classList.remove('light');
+    scene.setAttribute('background', 'color: #020810');
+    sky.setAttribute('color', '#010508');
+    document.getElementById('themeBtn').textContent = '◐ MODO CLARO';
+  }
+}
+</script>
+</body>
+</html>
